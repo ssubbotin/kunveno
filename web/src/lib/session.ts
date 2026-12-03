@@ -335,7 +335,7 @@ export class Session {
           this.useTcp();
           this.restart();
         },
-        2500,
+        site.shareMaxKbps,
         (t) => {
           if (this.sig === sig) this.state.transport = this.lastTransport = t; // a late answer of a closed connection is stale
         },

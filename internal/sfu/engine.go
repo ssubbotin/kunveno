@@ -8,6 +8,7 @@ import (
 	"net"
 
 	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/nack"
 	"github.com/pion/webrtc/v4"
 
 	"github.com/ssubbotin/kunveno/internal/media"
@@ -38,6 +39,7 @@ type EngineConfig struct {
 	TCP             bool
 	TCPPort         int
 	AdvertiseIP     string
+	ShareMaxKbps    int  // media.share_max_kbps: the highest cap rate control gives a shared screen; 0 means 2500
 	IncludeLoopback bool // tests only
 }
 
@@ -49,6 +51,8 @@ type Engine struct {
 	conn  *net.UDPConn
 	tcp   net.Listener // nil without ICE-TCP
 	log   *slog.Logger
+
+	shareCap float64 // bits a second
 }
 
 func NewEngine(cfg EngineConfig, log *slog.Logger) (*Engine, error) {
@@ -66,8 +70,8 @@ func NewEngine(cfg EngineConfig, log *slog.Logger) (*Engine, error) {
 	}, webrtc.RTPCodecTypeVideo); err != nil {
 		return nil, err
 	}
-	reg := &interceptor.Registry{}
-	if err := webrtc.RegisterDefaultInterceptors(m, reg); err != nil {
+	reg, err := registerInterceptors(m)
+	if err != nil {
 		return nil, err
 	}
 	reg.Add(sentCounterFactory{})
@@ -94,7 +98,37 @@ func NewEngine(cfg EngineConfig, log *slog.Logger) (*Engine, error) {
 	if cfg.IncludeLoopback {
 		se.SetIncludeLoopbackCandidate(true)
 	}
-	return &Engine{media: m, reg: reg, se: se, conn: conn, tcp: tcp, log: log}, nil
+	shareKbps := cfg.ShareMaxKbps
+	if shareKbps <= 0 {
+		shareKbps = 2500
+	}
+	return &Engine{media: m, reg: reg, se: se, conn: conn, tcp: tcp, log: log, shareCap: float64(shareKbps) * 1000}, nil
+}
+
+// registerInterceptors is pion's RegisterDefaultInterceptors with its NACK responder replaced by
+// the budgeted resender (resend.go). The resender comes first, where pion puts its responder:
+// resends go straight to the transport.
+func registerInterceptors(m *webrtc.MediaEngine) (*interceptor.Registry, error) {
+	reg := &interceptor.Registry{}
+	gen, err := nack.NewGeneratorInterceptor()
+	if err != nil {
+		return nil, err
+	}
+	reg.Add(resenderFactory{})
+	reg.Add(gen)
+	if err := webrtc.ConfigureRTCPReports(reg); err != nil {
+		return nil, err
+	}
+	if err := webrtc.ConfigureSimulcastExtensionHeaders(m); err != nil {
+		return nil, err
+	}
+	if err := webrtc.ConfigureStatsInterceptor(reg); err != nil {
+		return nil, err
+	}
+	if err := webrtc.ConfigureTWCCSender(m, reg); err != nil {
+		return nil, err
+	}
+	return reg, nil
 }
 
 // Port is the bound UDP port (useful when 0 was requested).

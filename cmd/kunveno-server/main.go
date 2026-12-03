@@ -90,6 +90,7 @@ func run(cfgPath string, log *slog.Logger) error {
 	}
 	engine, err := sfu.NewEngine(sfu.EngineConfig{
 		UDPPort: cfg.Media.UDPPort, TCP: cfg.Media.TCPPort > 0, TCPPort: cfg.Media.TCPPort, AdvertiseIP: cfg.Media.AdvertiseIP,
+		ShareMaxKbps: cfg.Media.ShareMaxKbps,
 	}, log)
 	if err != nil {
 		return err
@@ -326,7 +327,7 @@ func routes(s server) *http.ServeMux {
 		mux.Handle("POST /api/rooms/{slug}/invites/list", inv)
 		mux.Handle("DELETE /api/rooms/{slug}/invites/{id}", inv)
 	}
-	mux.Handle("/api/info", httpapi.Info(cfg.UI.Title, cfg.UI.Reactions, cfg.UI.NoiseSuppression, cfg.Notes.Enabled, cfg.Notes.Live, cfg.Recording.Enabled, cfg.Facilitator.Enabled, cfg.Documents.Enabled, cfg.Media.ReconnectGrace, signIn))
+	mux.Handle("/api/info", httpapi.Info(cfg.UI.Title, cfg.UI.Reactions, cfg.UI.NoiseSuppression, cfg.Notes.Enabled, cfg.Notes.Live, cfg.Recording.Enabled, cfg.Facilitator.Enabled, cfg.Documents.Enabled, cfg.Media.ReconnectGrace, cfg.Media.ShareMaxKbps, signIn))
 	mux.Handle("/internal/echo", httpapi.EchoRooms(reg))                      // never proxied by nginx
 	mux.Handle("/internal/notes", httpapi.NotesRooms(reg, cfg.Notes.Enabled)) // never proxied by nginx
 	summary := httpapi.SummaryInternal(s.notes, summaries, time.Local)        // never proxied by nginx

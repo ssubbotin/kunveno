@@ -246,9 +246,10 @@ type SignInInfo struct {
 // recording is offered (recording.enabled), whether the facilitator is offered
 // (facilitator.enabled; the rooms that offer it say so in their joined message), whether meeting
 // documents are on (documents.enabled), how many seconds a client waits on a disconnected media
-// connection before restarting (media.reconnect_grace) and, as "auth", whether sign-in is on and
+// connection before restarting (media.reconnect_grace), the bitrate cap of a shared screen
+// (media.share_max_kbps) and, as "auth", whether sign-in is on and
 // with which providers (signIn; nil is off).
-func Info(title string, reactions []string, noiseSuppression, notesEnabled, notesLive, recordingEnabled, facilitatorEnabled, documentsEnabled bool, reconnectGrace int, signIn *SignInInfo) http.Handler {
+func Info(title string, reactions []string, noiseSuppression, notesEnabled, notesLive, recordingEnabled, facilitatorEnabled, documentsEnabled bool, reconnectGrace, shareMaxKbps int, signIn *SignInInfo) http.Handler {
 	in := SignInInfo{Providers: []auth.ProviderInfo{}}
 	if signIn != nil && signIn.Enabled {
 		in.Enabled = true
@@ -256,7 +257,7 @@ func Info(title string, reactions []string, noiseSuppression, notesEnabled, note
 	}
 	body := map[string]any{"title": title, "reactions": reactions, "noise_suppression": noiseSuppression,
 		"notes": notesEnabled, "notes_live": notesEnabled && notesLive, "recording": recordingEnabled, "facilitator": facilitatorEnabled,
-		"documents": documentsEnabled, "reconnect_grace": reconnectGrace, "auth": in}
+		"documents": documentsEnabled, "reconnect_grace": reconnectGrace, "share_max_kbps": shareMaxKbps, "auth": in}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)

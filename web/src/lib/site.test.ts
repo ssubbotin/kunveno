@@ -6,12 +6,12 @@ const off = { enabled: false, providers: [] };
 describe('infoFrom', () => {
   it('takes the configured title and reactions', () => {
     expect(infoFrom({ title: 'Конференц-связь kunveno. Частный сервер.', reactions: ['👍', '☕'] }))
-      .toEqual({ title: 'Конференц-связь kunveno. Частный сервер.', reactions: ['👍', '☕'], noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, auth: { enabled: false, providers: [] } });
+      .toEqual({ title: 'Конференц-связь kunveno. Частный сервер.', reactions: ['👍', '☕'], noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, shareMaxKbps: 2500, auth: { enabled: false, providers: [] } });
   });
   it('falls back to the defaults', () => {
-    expect(infoFrom({})).toEqual({ title: 'kunveno', reactions: DEFAULT_REACTIONS, noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, auth: { enabled: false, providers: [] } });
-    expect(infoFrom({ title: '   ', reactions: [] })).toEqual({ title: 'kunveno', reactions: DEFAULT_REACTIONS, noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, auth: { enabled: false, providers: [] } });
-    expect(infoFrom(null)).toEqual({ title: 'kunveno', reactions: DEFAULT_REACTIONS, noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, auth: { enabled: false, providers: [] } });
+    expect(infoFrom({})).toEqual({ title: 'kunveno', reactions: DEFAULT_REACTIONS, noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, shareMaxKbps: 2500, auth: { enabled: false, providers: [] } });
+    expect(infoFrom({ title: '   ', reactions: [] })).toEqual({ title: 'kunveno', reactions: DEFAULT_REACTIONS, noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, shareMaxKbps: 2500, auth: { enabled: false, providers: [] } });
+    expect(infoFrom(null)).toEqual({ title: 'kunveno', reactions: DEFAULT_REACTIONS, noiseSuppression: false, notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, shareMaxKbps: 2500, auth: { enabled: false, providers: [] } });
   });
   it('ignores malformed reactions', () => {
     expect(infoFrom({ reactions: ['👍', 42, '', 'x'.repeat(40)] }).reactions).toEqual(['👍']);
@@ -33,8 +33,8 @@ describe('infoFrom noise_suppression', () => {
 describe('infoFrom notes', () => {
   it('reads notes and notes_live as booleans only', () => {
     expect(infoFrom({ notes: true, notes_live: true })).toMatchObject({ notesEnabled: true, notesLive: true });
-    expect(infoFrom({ notes: 'true', notes_live: 1 })).toMatchObject({ notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, auth: { enabled: false, providers: [] } });
-    expect(infoFrom({ notes_live: true })).toMatchObject({ notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, auth: { enabled: false, providers: [] } });
+    expect(infoFrom({ notes: 'true', notes_live: 1 })).toMatchObject({ notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, shareMaxKbps: 2500, auth: { enabled: false, providers: [] } });
+    expect(infoFrom({ notes_live: true })).toMatchObject({ notesEnabled: false, notesLive: false, recordingEnabled: false, facilitatorEnabled: false, documentsEnabled: false, reconnectGrace: 15, shareMaxKbps: 2500, auth: { enabled: false, providers: [] } });
   });
   it('reads the facilitator flag', () => {
     expect(infoFrom({ facilitator: true }).facilitatorEnabled).toBe(true);
@@ -49,6 +49,20 @@ describe('infoFrom notes', () => {
   it('reads the recording flag', () => {
     expect(infoFrom({ recording: true }).recordingEnabled).toBe(true);
     expect(infoFrom({}).recordingEnabled).toBe(false);
+  });
+});
+
+describe('infoFrom share_max_kbps', () => {
+  it('takes the configured cap of a shared screen', () => {
+    expect(infoFrom({ share_max_kbps: 1200 }).shareMaxKbps).toBe(1200);
+    expect(infoFrom({ share_max_kbps: 200 }).shareMaxKbps).toBe(200);
+    expect(infoFrom({ share_max_kbps: 20000 }).shareMaxKbps).toBe(20000);
+  });
+  it('falls back to 2500 on anything else', () => {
+    for (const bad of [0, 199, 20001, 1200.5, '1200', null, true]) {
+      expect(infoFrom({ share_max_kbps: bad }).shareMaxKbps).toBe(2500);
+    }
+    expect(infoFrom({}).shareMaxKbps).toBe(2500);
   });
 });
 

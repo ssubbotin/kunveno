@@ -284,7 +284,7 @@ func TestMeetingHistoryDocumentsOff(t *testing.T) {
 func TestInfoDocuments(t *testing.T) {
 	for on, want := range map[bool]string{true: `"documents":true`, false: `"documents":false`} {
 		rec := httptest.NewRecorder()
-		Info("T", nil, false, false, false, false, false, on, 15, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/api/info", nil))
+		Info("T", nil, false, false, false, false, false, on, 15, 2500, nil).ServeHTTP(rec, httptest.NewRequest("GET", "/api/info", nil))
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("%v: %s", on, rec.Body)
 		}

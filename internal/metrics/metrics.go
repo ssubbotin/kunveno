@@ -89,6 +89,12 @@ var (
 	NACKedPackets = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "kunveno_nacked_packets_total", Help: "Packets viewers asked to resend (NACK), by kind.",
 	}, []string{"kind"})
+	Retransmissions = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "kunveno_retransmissions_total", Help: "Packets viewers asked to resend, by what the server did: sent, repeat (sent again too recently), budget (over the stream's resend budget), gone (no longer kept).",
+	}, []string{"result"})
+	RateLimited = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "kunveno_video_rate_limited", Help: "Published video tracks the server holds below their cap because viewers lose packets, by kind.",
+	}, []string{"kind"})
 	PINFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "kunveno_pin_failures_total", Help: "Wrong room PINs and invitations, by where they were tried (join, delete, notes, summary, recording, documents, invites: the invitations API; invite: a bad invitation at join).",
 	}, []string{"source"})
@@ -151,7 +157,7 @@ func NewRegistry(rooms *room.Registry, version string) *prometheus.Registry {
 		Joins, Leaves, Sessions, SessionSeconds, Messages, BadMessages, MediaFailed,
 		RTTSeconds, LossRatio, JitterSeconds,
 		RTPPackets, RTPBytes, RTPSentPackets, RTPSentBytes, ActiveConnections, ConnectSeconds,
-		PeerStates, Transports, Offers, NegotiationErrors, KeyframeRequests, ViewerPLIs, NACKedPackets,
+		PeerStates, Transports, Offers, NegotiationErrors, KeyframeRequests, ViewerPLIs, NACKedPackets, Retransmissions, RateLimited,
 		PINFailures, PINBlocks, Reactions, ClientRestarts, RoomsCreated, RoomsDeleted,
 	)
 	return r
