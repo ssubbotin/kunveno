@@ -109,6 +109,15 @@ listen on 127.0.0.1, and Grafana is served through 443 at `/grafana/`.
   server reported `media_failed`), `rtc_error` (the browser could not create the peer connection).
   Frequent `media_disconnected` from one participant points at a lossy path (VPN); raise
   `media.reconnect_grace` if their outages last longer than the default.
+- Everyone from one site (one office network) loses packets at the same moments while others
+  are fine: that site reaches the server over a narrow or lossy link, and a shared screen goes to
+  each of its viewers separately. Compare the server's outbound traffic on the "Хост" row with the
+  link's capacity and lower `media.share_max_kbps` in `config.yaml` (1200 keeps text readable;
+  `docker compose up -d server` and the participants reload the page). The server caps a publisher
+  whose viewers lose packets on its own (`kunveno_video_rate_limited{kind}` counts the tracks held
+  down now) and serves resend requests within a budget
+  (`kunveno_retransmissions_total{result}`: `sent`, `repeat`, `budget`, `gone`); a large `budget`
+  share means viewers ask for far more than their link carries.
 - Users join but hear and see nothing: the server advertises an address they cannot reach. Set
   `KUNVENO_ADVERTISE_IP` in `.env` to the address users actually use (the VPN one, for example)
   and run `docker compose up -d`; the `started` log line shows `advertise_ip`.

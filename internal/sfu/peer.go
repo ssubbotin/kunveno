@@ -10,6 +10,7 @@ import (
 	"math/bits"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -49,6 +50,14 @@ type Peer struct {
 	outSSRC     [numKinds]uint32
 	subs        map[string]*webrtc.RTPSender
 	pendingPLI  []pendingKeyframe
+	keyframes   [numKinds]*keyframeGate // throttle the keyframe requests sent to this peer's browser
+	shareCap    float64                 // media.share_max_kbps in bits a second
+	rates       [numKinds]*rateControl  // caps of the published video tracks; guarded by mu
+	limited     [numKinds]bool          // counted in metrics.RateLimited; owned by controlRates
+	inBytes     [numKinds]atomic.Int64  // received per published kind, for the measured rate
+	rateOnce    sync.Once
+	done        chan struct{} // closed by Close
+	closeOnce   sync.Once
 }
 
 func (e *Engine) NewPeer(id string, sig media.Signaler, h media.Handlers) (*Peer, error) {
@@ -61,7 +70,11 @@ func (e *Engine) NewPeer(id string, sig media.Signaler, h media.Handlers) (*Peer
 	if err != nil {
 		return nil, err
 	}
-	p := &Peer{created: time.Now(), id: id, pc: pc, sig: sig, h: h, log: e.log.With("peer", id), subs: map[string]*webrtc.RTPSender{}}
+	p := &Peer{created: time.Now(), id: id, pc: pc, sig: sig, h: h, log: e.log.With("peer", id), subs: map[string]*webrtc.RTPSender{},
+		shareCap: e.shareCap, done: make(chan struct{})}
+	for kind := range p.keyframes {
+		p.keyframes[kind] = newKeyframeGate(keyframeInterval, func() { p.sendPLI(media.Kind(kind)) })
+	}
 	// Receive slots in mid order: audio, screen, camera (see kindForMid).
 	for _, kind := range []webrtc.RTPCodecType{webrtc.RTPCodecTypeAudio, webrtc.RTPCodecTypeVideo, webrtc.RTPCodecTypeVideo} {
 		if _, err := pc.AddTransceiverFromKind(kind, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
@@ -120,8 +133,16 @@ func (p *Peer) Track(kind media.Kind) *webrtc.TrackLocalStaticRTP {
 	return p.out[kind]
 }
 
-// RequestKeyframe asks this peer's browser for a keyframe on its published track.
+// RequestKeyframe asks this peer's browser for a keyframe on its published track, at most once
+// per keyframeInterval: requests in between are merged into one sent when the interval ends.
 func (p *Peer) RequestKeyframe(kind media.Kind) {
+	if int(kind) < 0 || int(kind) >= len(p.keyframes) {
+		return
+	}
+	p.keyframes[kind].request()
+}
+
+func (p *Peer) sendPLI(kind media.Kind) {
 	p.mu.Lock()
 	ssrc := p.outSSRC[kind]
 	p.mu.Unlock()
@@ -154,7 +175,16 @@ func (p *Peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 	p.mu.Lock()
 	p.out[kind] = local
 	p.outSSRC[kind] = uint32(remote.SSRC())
+	switch kind {
+	case media.KindScreen:
+		p.rates[kind] = newRateControl(p.shareCap, screenFloor)
+	case media.KindCamera:
+		p.rates[kind] = newRateControl(cameraCap, cameraFloor)
+	}
 	p.mu.Unlock()
+	if kind != media.KindAudio {
+		p.rateOnce.Do(func() { go p.controlRates() })
+	}
 	p.log.Info("publishing", "kind", kind.String(), "ssrc", remote.SSRC())
 	if p.h.OnPublisher != nil {
 		p.h.OnPublisher(p, kind)
@@ -164,10 +194,14 @@ func (p *Peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 	for {
 		pkt, _, err := remote.ReadRTP()
 		if err != nil {
+			p.mu.Lock()
+			p.rates[kind] = nil
+			p.mu.Unlock()
 			return
 		}
 		packets.Inc()
 		bytes.Add(float64(len(pkt.Payload)))
+		p.inBytes[kind].Add(int64(pkt.MarshalSize()))
 		if err := local.WriteRTP(pkt); err != nil && !errors.Is(err, io.ErrClosedPipe) {
 			p.log.Debug("forward", "err", err)
 		}
@@ -236,6 +270,11 @@ func (p *Peer) Unsubscribe(from media.Source, kind media.Kind) error {
 }
 
 func (p *Peer) readRTCP(sender *webrtc.RTPSender, from source, kind media.Kind) {
+	var ssrc uint32
+	if enc := sender.GetParameters().Encodings; len(enc) > 0 {
+		ssrc = uint32(enc[0].SSRC)
+	}
+	listener, _ := from.(lossListener)
 	for {
 		pkts, _, err := sender.ReadRTCP()
 		if err != nil {
@@ -252,8 +291,95 @@ func (p *Peer) readRTCP(sender *webrtc.RTPSender, from source, kind media.Kind) 
 				metrics.NACKedPackets.WithLabelValues(kind.String()).Add(float64(nackedPackets(v)))
 			case *rtcp.ReceiverReport:
 				p.noteReport(kind, v)
+				if kind != media.KindAudio && listener != nil {
+					// A browser bundles the reports of everything it receives; keep this track's.
+					for _, r := range v.Reports {
+						if r.SSRC == ssrc {
+							listener.noteViewerLoss(kind, p.id, float64(r.FractionLost)/256)
+						}
+					}
+				}
 			}
 		}
+	}
+}
+
+// lossListener is a source that adapts its video to the loss its viewers report.
+type lossListener interface {
+	noteViewerLoss(kind media.Kind, viewer string, loss float64)
+}
+
+// noteViewerLoss records the fraction of this peer's track a viewer lost since its last report.
+func (p *Peer) noteViewerLoss(kind media.Kind, viewer string, loss float64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if c := p.rates[kind]; c != nil {
+		c.note(viewer, loss, time.Now())
+	}
+}
+
+// controlRates moves the caps of this peer's video tracks once a rateTick and sends them to its
+// browser as one REMB while any of them is limited (see ratecontrol.go).
+func (p *Peer) controlRates() {
+	t := time.NewTicker(rateTick)
+	defer t.Stop()
+	defer p.setLimited([numKinds]bool{})
+	var prev [numKinds]int64
+	last := time.Now()
+	for {
+		select {
+		case <-p.done:
+			return
+		case now := <-t.C:
+			elapsed := now.Sub(last).Seconds()
+			last = now
+			var caps []float64
+			var ssrcs []uint32
+			var limited [numKinds]bool
+			send := false
+			p.mu.Lock()
+			for kind, c := range p.rates {
+				if c == nil {
+					continue
+				}
+				total := p.inBytes[kind].Load()
+				incoming := float64(total-prev[kind]) * 8 / elapsed
+				prev[kind] = total
+				target, s := c.step(now, incoming)
+				send = send || s
+				limited[kind] = c.limited()
+				caps = append(caps, target)
+				ssrcs = append(ssrcs, p.outSSRC[kind])
+			}
+			if a := p.outSSRC[media.KindAudio]; a != 0 {
+				ssrcs = append(ssrcs, a)
+			}
+			p.mu.Unlock()
+			p.setLimited(limited)
+			if !send {
+				continue
+			}
+			remb := &rtcp.ReceiverEstimatedMaximumBitrate{Bitrate: float32(rembTotal(caps)), SSRCs: ssrcs}
+			if err := p.pc.WriteRTCP([]rtcp.Packet{remb}); err != nil {
+				p.log.Debug("remb", "err", err)
+			}
+		}
+	}
+}
+
+// setLimited keeps metrics.RateLimited in step with which of this peer's tracks are limited.
+func (p *Peer) setLimited(now [numKinds]bool) {
+	for kind := range now {
+		if now[kind] == p.limited[kind] {
+			continue
+		}
+		g := metrics.RateLimited.WithLabelValues(media.Kind(kind).String())
+		if now[kind] {
+			g.Inc()
+		} else {
+			g.Dec()
+		}
+		p.limited[kind] = now[kind]
 	}
 }
 
@@ -345,6 +471,10 @@ func (p *Peer) Close() error {
 	p.mu.Lock()
 	p.closed = true
 	p.mu.Unlock()
+	for _, g := range p.keyframes {
+		g.stop()
+	}
+	p.closeOnce.Do(func() { close(p.done) })
 	return p.pc.Close()
 }
 

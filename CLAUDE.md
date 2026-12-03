@@ -126,7 +126,11 @@ Media model, which explains most design choices:
 - Share lock is enforced server side; the client attaches the screen track only after seeing itself
   as `sharer` in a `participants` snapshot. A disconnect releases the lock and unsubscribes everyone.
 - Keyframes: PLI to the sharer whenever a subscriber attaches to the screen track; subscriber PLIs
-  are forwarded to the sharer.
+  are forwarded to the sharer, merged to at most one per track a second (`sfu/keyframe.go`).
+- Congestion: pion's NACK responder is replaced by `sfu/resend.go` (resends within a quarter of the
+  stream's rate, a packet at most once per 100 ms), and `sfu/ratecontrol.go` caps a publisher with
+  REMB from the loss its viewers report (no simulcast, so every viewer gets the same stream).
+  `media.share_max_kbps` is served in `/api/info` and is the client's and the controller's cap.
 - Reconnection is always a fresh `join`. The client keeps the name (`kunveno.name`) and the PINs of
   rooms it entered (`kunveno.pins`) in `localStorage`, and the current room slug (`kunveno.room`) in
   `sessionStorage`; the PIN of the current session also stays in memory.

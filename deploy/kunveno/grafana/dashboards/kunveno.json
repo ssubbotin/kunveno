@@ -921,6 +921,15 @@
           },
           "expr": "sum by (kind) (rate(kunveno_nacked_packets_total[5m])) * 60",
           "legendFormat": "NACK, {{kind}}"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (result) (rate(kunveno_retransmissions_total[5m])) * 60",
+          "legendFormat": "resend, {{result}}"
         }
       ],
       "fieldConfig": {

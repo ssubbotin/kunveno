@@ -164,6 +164,15 @@ tipo por participante y envía (N − 1) copias de cada uno. Para 15 personas co
 pantalla compartida son unos 120 Mbit/s de salida del servidor en el peor caso; una reunión del
 mismo tamaño solo con voz necesita menos de 10 Mbit/s.
 
+**Enlaces lentos.** No hay simulcast: cada espectador recibe el único flujo que envía quien publica.
+Cuando los espectadores informan de pérdidas en una pantalla o una cámara, el servidor pide al
+navegador de quien publica que envíe menos (hasta 300 kbit/s para una pantalla y 100 kbit/s para
+una cámara) y deja que la tasa vuelva a subir cuando cesan las pérdidas; la pantalla compartida
+muestra entonces menos imágenes por segundo y sigue nítida. El servidor también acota lo que cuestan
+las pérdidas: reenvía paquetes perdidos hasta una cuarta parte de la tasa del propio flujo y pasa
+las peticiones de fotograma clave a quien publica como mucho una vez por segundo. Si toda una sede
+llega al servidor por un túnel estrecho, baje `media.share_max_kbps` (con 1200 el texto se lee bien).
+
 **Puertos.** Todo corre en el mismo equipo:
 
 | Puerto | Qué lleva |

@@ -14,7 +14,7 @@ const MAX_LABEL = 40;
 // A provider type names a path segment of /auth/<type>/start.
 const PROVIDER_TYPE = /^[a-z0-9-]{1,32}$/;
 
-export type Info = { title: string; reactions: string[]; noiseSuppression: boolean; notesEnabled: boolean; notesLive: boolean; recordingEnabled: boolean; facilitatorEnabled: boolean; reconnectGrace: number; auth: Auth;
+export type Info = { title: string; reactions: string[]; noiseSuppression: boolean; notesEnabled: boolean; notesLive: boolean; recordingEnabled: boolean; facilitatorEnabled: boolean; reconnectGrace: number; shareMaxKbps: number; auth: Auth;
   // Meeting documents (documents.enabled)
   documentsEnabled: boolean };
 
@@ -34,8 +34,12 @@ function authFrom(v: unknown): Auth {
 // config.DefaultReconnectGrace on the server (media.reconnect_grace, 3..120).
 export const DEFAULT_RECONNECT_GRACE = 15;
 
+// Bitrate cap of a shared screen in kbit/s; must match config.DefaultShareMaxKbps on the server
+// (media.share_max_kbps, 200..20000).
+export const DEFAULT_SHARE_MAX_KBPS = 2500;
+
 export function infoFrom(info: unknown): Info {
-  const v = (info ?? {}) as { title?: unknown; reactions?: unknown; noise_suppression?: unknown; notes?: unknown; notes_live?: unknown; recording?: unknown; facilitator?: unknown; reconnect_grace?: unknown; auth?: unknown; documents?: unknown };
+  const v = (info ?? {}) as { title?: unknown; reactions?: unknown; noise_suppression?: unknown; notes?: unknown; notes_live?: unknown; recording?: unknown; facilitator?: unknown; reconnect_grace?: unknown; share_max_kbps?: unknown; auth?: unknown; documents?: unknown };
   const title = typeof v.title === 'string' && v.title.trim() !== '' ? v.title.trim() : DEFAULT_TITLE;
   const list = Array.isArray(v.reactions)
     ? v.reactions.filter((e): e is string => typeof e === 'string' && e !== '' && new TextEncoder().encode(e).length <= 16)
@@ -43,8 +47,10 @@ export function infoFrom(info: unknown): Info {
   const notesEnabled = v.notes === true;
   const g = v.reconnect_grace;
   const reconnectGrace = typeof g === 'number' && Number.isInteger(g) && g >= 3 && g <= 120 ? g : DEFAULT_RECONNECT_GRACE;
+  const k = v.share_max_kbps;
+  const shareMaxKbps = typeof k === 'number' && Number.isInteger(k) && k >= 200 && k <= 20000 ? k : DEFAULT_SHARE_MAX_KBPS;
   return {
-    reconnectGrace,
+    reconnectGrace, shareMaxKbps,
     title, reactions: list.length > 0 ? list : DEFAULT_REACTIONS, noiseSuppression: v.noise_suppression === true,
     notesEnabled, notesLive: notesEnabled && v.notes_live === true, recordingEnabled: v.recording === true, facilitatorEnabled: v.facilitator === true,
     auth: authFrom(v.auth),
@@ -67,6 +73,8 @@ class Site {
   documentsEnabled = $state(false);
   // Seconds before a disconnected media connection restarts the session (media.reconnect_grace).
   reconnectGrace = $state(DEFAULT_RECONNECT_GRACE);
+  // Bitrate cap of a shared screen in kbit/s (media.share_max_kbps).
+  shareMaxKbps = $state(DEFAULT_SHARE_MAX_KBPS);
   // Sign-in (auth.enabled): off keeps the lobby open to everyone, as without it.
   auth = $state<Auth>({ enabled: false, providers: [] });
   // The details arrived at least once; until then the defaults are guesses.
@@ -109,6 +117,7 @@ async function fetchInfo(): Promise<void> {
     site.facilitatorEnabled = info.facilitatorEnabled;
     site.documentsEnabled = info.documentsEnabled;
     site.reconnectGrace = info.reconnectGrace;
+    site.shareMaxKbps = info.shareMaxKbps;
     site.auth = info.auth;
     site.loaded = true;
   } catch {
