@@ -161,6 +161,14 @@ from every participant and sends (N − 1) copies of each. For 15 people with ca
 screen shared that is about 120 Mbit/s outbound from the server in the worst case; a voice-only
 meeting of the same size needs under 10 Mbit/s.
 
+**Slow links.** There is no simulcast: every viewer gets the one stream the publisher sends. When
+viewers report losing packets of a screen or a camera, the server asks the publisher's browser to
+send less (down to 300 kbit/s for a screen, 100 kbit/s for a camera) and lets the rate back up
+once the loss is gone; a shared screen then shows fewer frames per second and stays sharp. The
+server also bounds what loss can cost: it resends lost packets up to a quarter of the stream's own
+rate, and passes keyframe requests to the publisher at most once a second. When a whole site
+reaches the server over a narrow tunnel, lower `media.share_max_kbps` (1200 keeps text readable).
+
 **Ports.** Everything runs on the one host:
 
 | Port | What it carries |
